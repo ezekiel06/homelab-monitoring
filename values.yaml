@@ -77,9 +77,11 @@ grafana:
     requests:
       cpu: 50m
       memory: 128Mi
+    # Raised from 500m / 384Mi: kubectl top showed Grafana at 501m against
+    # the 500m limit, with 9-12s page loads and timeouts.
     limits:
-      cpu: 500m
-      memory: 384Mi
+      cpu: "2"
+      memory: 768Mi
   # The two small helper containers that load dashboards and data sources.
   sidecar:
     resources:

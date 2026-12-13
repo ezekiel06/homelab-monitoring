@@ -2,7 +2,7 @@
 
 This repo holds the Helm settings and run steps for monitoring Zeke's single-node k3s cluster, which runs inside WSL Ubuntu, using the prometheus-community **kube-prometheus-stack** chart, pinned to **96.2.1**. Zeke runs every helm/kubectl command himself from README.md. Claude only edits files.
 
-**Status (2026-12-12):** the repo exists, with a commit on `main` and remote `origin` = https://github.com/ezekiel06/homelab-monitoring.git. **Not pushed yet**, so CI has never run, and Zeke hasn't installed the chart on the cluster yet. Nothing outward-facing has happened.
+**Status (2026-12-12):** the repo is pushed to `origin` = https://github.com/ezekiel06/homelab-monitoring.git. PR #1 (WSL mount fix) is merged into `main`, and both CI jobs (`gitleaks`, `render`) pass there. The chart is installed and running on Zeke's cluster.
 
 ## Start here
 
@@ -52,7 +52,7 @@ kubectl -n monitoring port-forward svc/kps-prometheus 9090:9090   # http://local
 
 ## Current state / in progress
 
-- Next: Zeke pushes (he decides when). After that, confirm both CI jobs pass. `render` has never run, so the template output and the assertions there are unproven.
-- Never tested on the real cluster: whether Windows `localhost` reaches WSL port-forwards; whether the local-path PVC binds; whether the memory limits are enough.
+- Grafana's limits are raised to cpu 2 / 768Mi on branch `fix/grafana-resources`. The old 500m CPU limit was hit: `kubectl top` showed 501m, with 9–12s page loads and timeouts. The new limits take effect only after a merge and Zeke runs README's Upgrade steps. Next: confirm the page loads are fast afterwards.
+- Not confirmed on the real cluster: whether the local-path PVC binds, and whether the other components' resource limits are enough.
 - node-exporter's "not a shared or slave mount" failure on WSL has a fix in README's Troubleshooting section: `mount --make-rshared /` plus a systemd unit called `make-rshared.service`. Zeke confirmed the unit works after a WSL restart. Use this fix. Don't turn off `hostRootFsMount`.
 - Offered but not chosen: disabling Alertmanager or configuring receivers; Grafana persistence; Renovate/Dependabot; a README step for changing the Grafana password.
