@@ -129,34 +129,31 @@ ConfigMap with the label `grafana_dashboard: "1"`. Grafana's dashboard helper
 Grafana by itself, usually within a minute. Nothing in `values.yaml` changes,
 so no `helm upgrade` is needed.
 
-**Why delete the copy you saved in the UI first:** the file uses the same
-dashboard uid (`ad4qn7g`) as the copy you saved in Grafana. Removing your copy
-first means there is only ever one "taskforge health": the one from this repo.
-Keeping the same uid means old links and bookmarks to it keep working.
+**Your UI copy is replaced, not duplicated:** the file uses the same
+dashboard uid (`ad4qn7g`) as the copy you saved in Grafana, so when the file
+loads it takes over that copy. There is only ever one "taskforge health": the
+one from this repo. You don't delete the UI copy first (Grafana refuses with
+"provisioned dashboard cannot be deleted"). Keeping the same uid means old
+links and bookmarks to it keep working.
 The file was exported on 2026-12-13. If you changed the dashboard in Grafana
 after that, export it again first (see [Change it later](#change-it-later)),
 or those changes are lost.
 
 ### Add it (one time)
 
-1. Open Grafana (Access, step 1) and go to **Dashboards**. Open
-   **taskforge health**.
-2. Delete your UI copy: click **Edit**, then **Settings**, then
-   **Delete dashboard**, and confirm. If Dashboards has a
-   **Recently deleted** page and taskforge health shows there, delete it
-   permanently there as well.
-3. In an Ubuntu window, go to this folder (Before you start, step 1), then:
+1. In an Ubuntu window, go to this folder (Before you start, step 1), then:
    ```bash
    kubectl apply -f dashboards/taskforge-health.yaml
    ```
    Press Enter. It should say
    `configmap/taskforge-health-dashboard created`.
-4. Wait a minute, then reload the **Dashboards** page in your browser. You
-   should see **taskforge health** listed once. Open it: you should see five
-   panels: Postgres Up, App Up, Restarts (last 24h), Memory and CPU.
+2. Wait a minute, then open Grafana (Access, step 1) and reload the
+   **Dashboards** page in your browser. You should see **taskforge health**
+   listed once. Open it: you should see five panels: Postgres Up, App Up,
+   Restarts (last 24h), Memory and CPU.
    Grafana marks it as provisioned, so the **Save** button won't save changes.
    That's expected (see below).
-5. Not there after two minutes? Show the helper's recent messages:
+3. Not there after two minutes? Show the helper's recent messages:
    ```bash
    kubectl -n monitoring logs deploy/kps-grafana -c grafana-sc-dashboard --tail=20
    ```
@@ -174,9 +171,10 @@ this repo is the only source, so a change goes through the file:
 
 1. In Grafana, open **taskforge health**, click **Edit** and make your
    changes. Don't leave the page yet.
-2. Export it the same way you made `taskforge-health.json`
-   (**Export** → **Export as JSON**), and save the file into this repo's
-   `dashboards` folder as `taskforge-health.json`.
+2. Export it: click the download icon on the right edge,
+   then **Export as code**, then **Download file** (not **Export as JSON**).
+   Save the file into this repo's `dashboards` folder as
+   `taskforge-health.json`.
 3. Ask Claude to put the new export into `dashboards/taskforge-health.yaml`
    and delete the `.json`. CI fails if a loose `.json` is left in
    `dashboards/`, and it also checks the YAML.
