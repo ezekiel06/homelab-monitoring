@@ -9,7 +9,7 @@ This repo holds the Helm settings and run steps for monitoring Zeke's single-nod
 | Path | Responsibility |
 |---|---|
 | `values.yaml` | **Entry point.** Holds only what differs from the chart's defaults. |
-| `README.md` | Numbered steps Zeke runs in his Ubuntu window (install `:51`, access `:98`, TaskForge dashboard `:123`, upgrade `:199`, uninstall `:223`, troubleshooting `:243`). |
+| `README.md` | Numbered steps Zeke runs in his Ubuntu window (install `:51`, access `:98`, TaskForge dashboard `:123`, upgrade `:197`, uninstall `:221`, troubleshooting `:241`). |
 | `.github/workflows/ci.yml` | `gitleaks` job + `render` job (helm template + output checks) + `dashboards` job |
 | `.pre-commit-config.yaml` | gitleaks v8.30.1 hook (same version as CI) |
 | `dashboards/*.yaml` | Grafana dashboards as ConfigMaps (label `grafana_dashboard: "1"`, ns `monitoring`). Zeke applies with `kubectl apply -f`; not part of the Helm release. |
@@ -29,10 +29,10 @@ Most-touched spots:
 - `fullnameOverride: kps` (`values.yaml:19`) fixes the object names that README's port-forwards depend on: `svc/kps-grafana` (port 80), `svc/kps-prometheus` (9090). Grafana's name comes from release name `kps`, not the override. Renaming the release breaks the README.
 - k3s doesn't publish controller-manager, scheduler or kube-proxy metrics where the chart looks, and single-server k3s has no etcd, so these are disabled (`values.yaml:26`). Disabling them also drops their alert rules (rule templates check `.enabled`).
 - Grafana has no persistence (chart default). UI-made users and settings are lost when its pod restarts. Dashboards come from ConfigMaps, so they survive.
-- Dashboards are Grafana **v2 resource format** (`apiVersion: dashboard.grafana.app/v2`, Grafana 13 export); uid = `metadata.name` (taskforge: `ad4qn7g`). Keep only `metadata.name`: resourceVersion, `deprecatedInternalID`, createdBy etc. are Grafana-assigned. File provisioning of v2 needs apiVersion `.../v2`, not v1 (Grafana community report, not official docs).
+- Dashboards are Grafana **v2 resource format** (`apiVersion: dashboard.grafana.app/v2`, Grafana 13 export); uid = `metadata.name` (taskforge: `ad4qn7g`). Keep only `metadata.name`: resourceVersion, `deprecatedInternalID`, createdBy etc. are Grafana-assigned. Grafana 13's sidecar loads this v2 file (confirmed on Zeke's cluster 2026-12-13). Export path: download icon on the right edge → **Export as code** → **Download file** (not "Export as JSON").
 - Data sources are referenced by the chart's fixed uid `prometheus` (`grafana.sidecar.datasources.uid`, also the default data source). Never commit an auto-generated data source uid.
 - Sidecar provider has `allowUiUpdates: false`: provisioned dashboards can't be saved from the UI. Changes go: UI edit → export → into the YAML → `kubectl apply` (README "TaskForge dashboard").
-- To add a dashboard Zeke saved in the UI: delete the UI copy first, then apply the ConfigMap with the same uid, so only one exists.
+- To add a dashboard Zeke saved in the UI: just apply the ConfigMap with the same uid; the file takes over the UI copy, so only one exists. Deleting the UI copy first is not possible ("provisioned dashboard cannot be deleted").
 - `retentionSize` (4GiB) must stay below the PVC size (5Gi) so the disk never fills.
 - Helm does not upgrade CRDs. A major chart bump needs the chart's UPGRADE.md steps.
 - CI's gitleaks job runs the binary over full history, not gitleaks-action, because the action errors on a repo's first push (no parent commit). The binary download is SHA-256 checked.
@@ -61,5 +61,5 @@ kubectl -n monitoring port-forward svc/kps-prometheus 9090:9090   # http://local
 - Grafana's limits are raised to cpu 2 / 768Mi on branch `fix/grafana-resources`. The old 500m CPU limit was hit: `kubectl top` showed 501m, with 9–12s page loads and timeouts. The new limits take effect only after a merge and Zeke runs README's Upgrade steps. Next: confirm the page loads are fast afterwards.
 - Not confirmed on the real cluster: whether the local-path PVC binds, and whether the other components' resource limits are enough.
 - node-exporter's "not a shared or slave mount" failure on WSL has a fix in README's Troubleshooting section: `mount --make-rshared /` plus a systemd unit called `make-rshared.service`. Zeke confirmed the unit works after a WSL restart. Use this fix. Don't turn off `hostRootFsMount`.
-- TaskForge dashboard ConfigMap is on branch `feature/taskforge-dashboard` (committed, not pushed). Not yet applied to the cluster; whether Grafana 13 loads the v2 file via the sidecar is unconfirmed until Zeke runs README "TaskForge dashboard" steps.
+- TaskForge dashboard ConfigMap is merged (PR #3) and applied on Zeke's cluster; Grafana shows one "taskforge health", loaded from the file.
 - Offered but not chosen: disabling Alertmanager or configuring receivers; Grafana persistence; Renovate/Dependabot; a README step for changing the Grafana password.
