@@ -164,6 +164,67 @@ Helm does not update the chart's CRDs on upgrade.
    ```
    Press Enter.
 
+## Troubleshooting
+
+### node-exporter won't start on WSL: "not a shared or slave mount"
+
+**What you see:** in `kubectl -n monitoring get pods`, the
+`kps-prometheus-node-exporter-...` pod is stuck in `CreateContainerError`, and
+its events say:
+
+```
+path "/" is mounted on "/" but it is not a shared or slave mount
+```
+
+**Why:** node-exporter reads the node's disks through a mount of `/`, and
+that needs `/` to be a *shared* mount. WSL doesn't set it up that way.
+
+**Fix:** step 1 fixes it right now. Steps 2–4 make the fix come back by
+itself every time WSL starts, before k3s starts. This has been confirmed to
+work after a WSL restart.
+
+1. Fix it for now (asks for your Ubuntu password; type it and press Enter —
+   nothing shows while you type):
+   ```bash
+   sudo mount --make-rshared /
+   ```
+   Press Enter.
+2. Create a small startup service that does the same thing on every start.
+   Copy the **whole** block below, paste it with right-click, then press
+   Enter once:
+   ```bash
+   sudo tee /etc/systemd/system/make-rshared.service > /dev/null <<'EOF'
+   [Unit]
+   Description=Make / a shared mount (needed by node-exporter on k3s)
+   Before=k3s.service
+
+   [Service]
+   Type=oneshot
+   ExecStart=/bin/mount --make-rshared /
+
+   [Install]
+   WantedBy=multi-user.target
+   EOF
+   ```
+3. Tell systemd about it and switch it on. Type each line and press Enter
+   after each one:
+   ```bash
+   sudo systemctl daemon-reload
+   sudo systemctl enable make-rshared.service
+   ```
+   The second line says `Created symlink ...`.
+4. Check that `/` is now shared:
+   ```bash
+   findmnt -o TARGET,PROPAGATION /
+   ```
+   Press Enter. The PROPAGATION column should say `shared`.
+5. Make node-exporter try again:
+   ```bash
+   kubectl -n monitoring delete pod -l app.kubernetes.io/name=prometheus-node-exporter
+   ```
+   Press Enter. A new pod starts by itself. Wait a minute, then check the pods
+   as in Install step 5.
+
 ## Secret scanning
 
 - **CI** (`.github/workflows/ci.yml`) runs gitleaks over the whole git history

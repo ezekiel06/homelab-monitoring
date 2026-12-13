@@ -9,7 +9,7 @@ This repo holds the Helm settings and run steps for monitoring Zeke's single-nod
 | Path | Responsibility |
 |---|---|
 | `values.yaml` | **Entry point.** Holds only what differs from the chart's defaults. |
-| `README.md` | Numbered steps Zeke runs in his Ubuntu window (install `:51`, access `:98`, upgrade `:123`, uninstall `:147`). |
+| `README.md` | Numbered steps Zeke runs in his Ubuntu window (install `:51`, access `:98`, upgrade `:123`, uninstall `:147`, troubleshooting `:167`). |
 | `.github/workflows/ci.yml` | `gitleaks` job + `render` job (helm template + output checks) |
 | `.pre-commit-config.yaml` | gitleaks v8.30.1 hook (same version as CI) |
 
@@ -53,5 +53,6 @@ kubectl -n monitoring port-forward svc/kps-prometheus 9090:9090   # http://local
 ## Current state / in progress
 
 - Next: Zeke pushes (he decides when). After that, confirm both CI jobs pass. `render` has never run, so the template output and the assertions there are unproven.
-- Never tested on the real cluster: whether Windows `localhost` reaches WSL port-forwards; whether the local-path PVC binds; whether the memory limits are enough; and whether node-exporter's root-fs mount works under WSL. If node-exporter fails with "not a shared or slave mount", the known fix is `prometheus-node-exporter.hostRootFsMount.enabled: false`. Ask Zeke before applying it.
+- Never tested on the real cluster: whether Windows `localhost` reaches WSL port-forwards; whether the local-path PVC binds; whether the memory limits are enough.
+- node-exporter's "not a shared or slave mount" failure on WSL has a fix in README's Troubleshooting section: `mount --make-rshared /` plus a systemd unit called `make-rshared.service`. Zeke confirmed the unit works after a WSL restart. Use this fix. Don't turn off `hostRootFsMount`.
 - Offered but not chosen: disabling Alertmanager or configuring receivers; Grafana persistence; Renovate/Dependabot; a README step for changing the Grafana password.
