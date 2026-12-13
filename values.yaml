@@ -1,0 +1,118 @@
+# Settings for the prometheus-community kube-prometheus-stack Helm chart,
+# version 96.2.1 (the version is pinned in README.md and in
+# .github/workflows/ci.yml; CI fails if the two disagree).
+#
+# Sized for one small k3s node. Only settings that differ from the chart's
+# defaults are listed here; everything else is the chart's default.
+#
+# No password is stored in this file or anywhere in git. Grafana reads its
+# admin login from a Kubernetes Secret named "grafana-admin" that you create
+# by hand (README.md, Install step 3).
+#
+# Nothing here is exposed outside the cluster: every Service stays ClusterIP
+# (the chart default) and no Ingress is created. You reach Grafana and
+# Prometheus with `kubectl port-forward`, which listens on this PC only.
+
+# Short, fixed object names, so the port-forward commands in README.md are
+# predictable: kps-prometheus, kps-alertmanager, kps-operator.
+# (Grafana's name comes from the release name: kps-grafana.)
+fullnameOverride: kps
+
+# k3s runs the controller-manager, scheduler and kube-proxy inside its own
+# process and does not publish their metrics where this chart looks for them,
+# and a single-server k3s uses no etcd by default. Left on, these show as
+# "down" targets and fire alerts that never clear. Turning them off also
+# turns off their alert rules.
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+kubeEtcd:
+  enabled: false
+
+prometheus:
+  prometheusSpec:
+    # Keep 3 days of metrics, and never more than 4 GiB (whichever comes first).
+    retention: 3d
+    retentionSize: 4GiB
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+    # A 5 GiB disk so metrics survive a pod restart. No storageClassName is
+    # given, so k3s's default storage class (local-path) provides it.
+    # retentionSize above is kept below this so the disk never fills.
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 5Gi
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        cpu: 100m
+        memory: 64Mi
+
+grafana:
+  # Admin login comes from the hand-made Secret "grafana-admin"
+  # (keys: admin-user, admin-password). With this set, the chart creates no
+  # password Secret of its own. Never set grafana.adminPassword.
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 384Mi
+  # The two small helper containers that load dashboards and data sources.
+  sidecar:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+      limits:
+        cpu: 100m
+        memory: 128Mi
+
+prometheusOperator:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+
+kube-state-metrics:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi
+
+prometheus-node-exporter:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 16Mi
+    limits:
+      cpu: 100m
+      memory: 64Mi

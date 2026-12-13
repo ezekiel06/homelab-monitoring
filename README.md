@@ -1,0 +1,175 @@
+# homelab-monitoring
+
+Monitoring for the single-node k3s cluster that runs inside WSL Ubuntu:
+Prometheus (collects metrics), Grafana (dashboards) and Alertmanager, all from
+the prometheus-community **kube-prometheus-stack** Helm chart, pinned to
+version **96.2.1**.
+
+- Settings: [`values.yaml`](values.yaml) — sized for one small node, keeps 3 days of metrics.
+- The Grafana admin password lives only in the cluster, in a Secret you create
+  yourself (Install step 3). It is never written to this repo.
+- Grafana and Prometheus are reachable only from this PC, through
+  `kubectl port-forward` (see [Access](#access)).
+
+## How to run the commands
+
+Open your **Ubuntu** window. For every command below: type it (or paste it
+with right-click), then **press Enter**. Wait until the `$` prompt comes back
+before typing the next one, unless the step says otherwise.
+
+## Before you start (one time)
+
+1. Go to this folder:
+   ```bash
+   cd /mnt/c/Users/zekeh/Projects/homelab-monitoring
+   ```
+   Press Enter.
+2. Check that kubectl can reach the cluster:
+   ```bash
+   kubectl get nodes
+   ```
+   Press Enter. You should see one node with STATUS `Ready`.
+3. Check that Helm is installed and can reach the cluster:
+   ```bash
+   helm list --all-namespaces
+   ```
+   Press Enter. A table header (maybe with no rows) means it works.
+   - If it says `helm: command not found`, install Helm using the official
+     guide at https://helm.sh/docs/intro/install/ and come back to this step.
+   - If it says `Kubernetes cluster unreachable`, Helm can't find k3s's login
+     file. Run these four lines, pressing Enter after each one
+     (the `sudo` line asks for your Ubuntu password; type it and press Enter —
+     nothing shows while you type):
+     ```bash
+     mkdir -p ~/.kube
+     sudo cat /etc/rancher/k3s/k3s.yaml > ~/.kube/config
+     chmod 600 ~/.kube/config
+     echo 'export KUBECONFIG=$HOME/.kube/config' >> ~/.bashrc && export KUBECONFIG=$HOME/.kube/config
+     ```
+     Then repeat this step.
+
+## Install
+
+1. Tell Helm where the chart comes from:
+   ```bash
+   helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+   ```
+   Press Enter. Then:
+   ```bash
+   helm repo update
+   ```
+   Press Enter.
+2. Create the `monitoring` namespace:
+   ```bash
+   kubectl create namespace monitoring
+   ```
+   Press Enter.
+3. Create the Grafana admin password Secret. Choose a password first.
+   1. Type this and press Enter:
+      ```bash
+      read -rsp 'Grafana admin password: ' GF_PASS; echo
+      ```
+      It asks for the password. Type it (nothing shows while you type — that
+      is normal) and press Enter.
+   2. Type this and press Enter:
+      ```bash
+      kubectl -n monitoring create secret generic grafana-admin --from-literal=admin-user=admin --from-literal="admin-password=$GF_PASS"
+      ```
+      It should say `secret/grafana-admin created`.
+   3. Forget the password from this window — type this and press Enter:
+      ```bash
+      unset GF_PASS
+      ```
+   The password is now stored only in the cluster. Your login name is `admin`.
+4. Make sure you are still in this folder (Before you start, step 1), then
+   install the chart:
+   ```bash
+   helm install kps prometheus-community/kube-prometheus-stack --version 96.2.1 --namespace monitoring --values values.yaml --wait --timeout 10m
+   ```
+   Press Enter. This can take several minutes; wait for the `$` prompt.
+   It ends with `STATUS: deployed`.
+5. Check everything is running:
+   ```bash
+   kubectl -n monitoring get pods
+   ```
+   Press Enter. Every pod should show `Running`. If some say
+   `ContainerCreating`, wait a minute, then repeat this step.
+
+## Access
+
+Each port-forward keeps running in its window until you stop it. While it
+runs, the window shows `Forwarding from 127.0.0.1:...` and the prompt does not
+come back — that is normal. To stop it, click the window and press **Ctrl+C**.
+
+1. **Grafana** — in an Ubuntu window:
+   ```bash
+   kubectl -n monitoring port-forward svc/kps-grafana 3000:80
+   ```
+   Press Enter and leave the window open. In your Windows browser, open
+   http://localhost:3000 and log in as `admin` with the password from
+   Install step 3. Dashboards are under **Dashboards** in the left menu.
+2. **Prometheus** — open a *second* Ubuntu window:
+   ```bash
+   kubectl -n monitoring port-forward svc/kps-prometheus 9090:9090
+   ```
+   Press Enter and leave the window open. In your browser, open
+   http://localhost:9090.
+3. Forgot the Grafana password? Show it with:
+   ```bash
+   kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d; echo
+   ```
+   Press Enter.
+
+## Upgrade
+
+Use this after changing `values.yaml`.
+
+1. Go to this folder (Before you start, step 1).
+2. Refresh the chart list:
+   ```bash
+   helm repo update
+   ```
+   Press Enter.
+3. Apply the change:
+   ```bash
+   helm upgrade kps prometheus-community/kube-prometheus-stack --version 96.2.1 --namespace monitoring --values values.yaml --wait --timeout 10m
+   ```
+   Press Enter and wait for the `$` prompt. It ends with `STATUS: deployed`.
+4. Check the pods as in Install step 5.
+
+Moving to a **newer chart version** is a separate job: the version number
+must change in this README *and* in `.github/workflows/ci.yml` (CI fails if
+they differ), and a new major version (e.g. 96 → 97) can need manual steps
+listed in the chart's
+[UPGRADE.md](https://github.com/prometheus-community/helm-charts/blob/main/charts/kube-prometheus-stack/UPGRADE.md).
+Helm does not update the chart's CRDs on upgrade.
+
+## Uninstall
+
+1. Remove the chart:
+   ```bash
+   helm uninstall kps --namespace monitoring
+   ```
+   Press Enter.
+2. *(Optional — deletes all stored metrics and the Grafana password Secret.)*
+   Remove the namespace and everything left in it:
+   ```bash
+   kubectl delete namespace monitoring
+   ```
+   Press Enter. It can take a minute.
+3. *(Optional — only if nothing else on the cluster uses Prometheus Operator.)*
+   Helm leaves the chart's custom resource types (CRDs) behind. Remove them:
+   ```bash
+   kubectl get crd -o name | grep monitoring.coreos.com | xargs kubectl delete
+   ```
+   Press Enter.
+
+## Secret scanning
+
+- **CI** (`.github/workflows/ci.yml`) runs gitleaks over the whole git history
+  on every push and pull request, and renders the chart with `helm template`
+  to check that nothing is exposed outside the cluster and that Grafana uses
+  the `grafana-admin` Secret.
+- **Before each commit** (optional, one time setup): `pip install pre-commit`,
+  then `pre-commit install` in this folder. gitleaks then checks every commit
+  before it is made.

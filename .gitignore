@@ -1,0 +1,23 @@
+# Never commit secrets. The Grafana password lives only in the cluster
+# (Secret "grafana-admin"); these catch files that might hold it by accident.
+*.env
+.env*
+*secret*.yaml
+*secret*.yml
+*.key
+*.pem
+kubeconfig
+*.kubeconfig
+
+# Charts downloaded or rendered locally (helm pull / helm template output)
+*.tgz
+charts/
+rendered/
+rendered.yaml
+
+# Editor and OS clutter
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

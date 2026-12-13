@@ -1,0 +1,78 @@
+# Runs on every pull request and every push to main.
+# 1. gitleaks: scans the whole git history for secrets.
+# 2. render: renders the chart with values.yaml (helm template, no cluster
+#    needed) and checks the result keeps the promises in values.yaml.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  # Keep in step with README.md (the render job checks this).
+  CHART_VERSION: 96.2.1
+  HELM_VERSION: v4.3.3
+  GITLEAKS_VERSION: 8.30.1
+  # From the release's gitleaks_8.30.1_checksums.txt
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+
+jobs:
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      # Actions are pinned to full commits: a tag can be moved, a commit can't.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0               # full history, so every commit is scanned
+          persist-credentials: false   # no git access needed afterwards
+      # Runs the gitleaks program directly (not gitleaks-action): it scans the
+      # whole history every time, which also works on the repo's first push,
+      # and needs no license key or token. The download is checked against
+      # its published SHA-256 before it runs.
+      - name: gitleaks (whole history)
+        run: |
+          curl -sSfL -o gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum --check -
+          tar -xzf gitleaks.tar.gz gitleaks
+          ./gitleaks git --redact --verbose .
+
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: README pins the same chart version
+        run: grep -q -- "--version ${CHART_VERSION}" README.md
+      - name: helm template
+        run: |
+          helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+          helm repo update
+          helm template kps prometheus-community/kube-prometheus-stack \
+            --version "${CHART_VERSION}" \
+            --namespace monitoring \
+            --values values.yaml > rendered.yaml
+          echo "Rendered $(grep -c '^kind:' rendered.yaml) objects."
+      - name: Check rendered output
+        run: |
+          fail=0
+          # Reachable only via port-forward: nothing exposed outside the cluster.
+          if grep -nE '^kind: (Ingress|HTTPRoute)$' rendered.yaml; then
+            echo "::error::An Ingress/HTTPRoute was rendered"; fail=1; fi
+          if grep -nE '^\s*type: (NodePort|LoadBalancer)$' rendered.yaml; then
+            echo "::error::A NodePort/LoadBalancer Service was rendered"; fail=1; fi
+          # The chart must not make its own Grafana admin password Secret.
+          if grep -n 'app.kubernetes.io/component: admin-secret' rendered.yaml; then
+            echo "::error::The chart rendered its own Grafana admin Secret"; fail=1; fi
+          # Grafana must read its login from the hand-made Secret.
+          if ! grep -q 'name: grafana-admin' rendered.yaml; then
+            echo "::error::Grafana does not reference Secret grafana-admin"; fail=1; fi
+          exit $fail
