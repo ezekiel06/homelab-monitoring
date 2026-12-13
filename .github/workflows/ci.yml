@@ -2,6 +2,7 @@
 # 1. gitleaks: scans the whole git history for secrets.
 # 2. render: renders the chart with values.yaml (helm template, no cluster
 #    needed) and checks the result keeps the promises in values.yaml.
+# 3. dashboards: checks the Grafana dashboard ConfigMaps in dashboards/.
 name: ci
 
 on:
@@ -17,6 +18,7 @@ env:
   CHART_VERSION: 96.2.1
   HELM_VERSION: v4.3.3
   GITLEAKS_VERSION: 8.30.1
+  PYYAML_VERSION: 6.0.3
   # From the release's gitleaks_8.30.1_checksums.txt
   GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
 
@@ -76,3 +78,19 @@ jobs:
           if ! grep -q 'name: grafana-admin' rendered.yaml; then
             echo "::error::Grafana does not reference Secret grafana-admin"; fail=1; fi
           exit $fail
+
+  dashboards:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Checks every dashboards/*.yaml: valid YAML, a ConfigMap in namespace
+      # monitoring with label grafana_dashboard: "1", valid dashboard JSON,
+      # no Grafana-assigned IDs, data sources only by the chart's fixed uids,
+      # and no loose .json exports left next to them.
+      - name: Check dashboard ConfigMaps
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet "pyyaml==${PYYAML_VERSION}"
+          .venv/bin/python .github/scripts/check_dashboards.py dashboards
